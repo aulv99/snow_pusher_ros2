@@ -1,0 +1,335 @@
+<?xml version="1.0"?>
+<robot name="snow_pusher" xmlns:xacro="http://ros.org/wiki/xacro">
+
+  <!-- ===================== Properties ===================== -->
+  <xacro:property name="chassis_len" value="1.0"/>
+  <xacro:property name="chassis_width" value="0.5"/>
+  <xacro:property name="chassis_height" value="0.5"/>
+  <xacro:property name="chassis_mass" value="150.0"/>
+
+  <!-- Caterpillar track dimensions -->
+  <xacro:property name="track_len" value="0.80"/>     <!-- Flat contact length between sprockets -->
+  <xacro:property name="track_width" value="0.16"/>
+  <xacro:property name="track_height" value="0.30"/>  <!-- Sprocket diameter -->
+  <xacro:property name="track_radius" value="${track_height / 2.0}"/>
+  <xacro:property name="track_mass" value="15.0"/>
+  <xacro:property name="track_sep_y" value="0.34"/>   <!-- Half-track center distance -->
+
+  <!-- Front shovel (scaled from snowplow.stl: 61x20x8.55 * 0.015 = 0.915x0.30x0.128 m) -->
+  <xacro:property name="shovel_scale" value="0.015"/>
+  <xacro:property name="shovel_width" value="0.915"/>
+  <xacro:property name="shovel_len" value="0.13"/>
+  <xacro:property name="shovel_height" value="0.30"/>
+  <xacro:property name="shovel_mass" value="15.0"/>
+
+  <xacro:property name="ground_clearance" value="0.25"/>
+
+  <!-- ===================== Materials ===================== -->
+  <material name="orange">
+    <color rgba="0.9 0.35 0.05 1.0"/>
+  </material>
+  <material name="track_rubber">
+    <color rgba="0.12 0.12 0.12 1.0"/>
+  </material>
+  <material name="steel">
+    <color rgba="0.6 0.62 0.65 1.0"/>
+  </material>
+
+  <!-- ===================== Inertia Macro ===================== -->
+  <!-- l = X length, w = Y width, h = Z height -->
+  <xacro:macro name="box_inertia" params="m l w h x y z">
+    <inertial>
+      <origin xyz="${x} ${y} ${z}" rpy="0 0 0"/>
+      <mass value="${m}"/>
+      <inertia ixx="${(m/12.0) * (w*w + h*h)}" ixy="0.0" ixz="0.0"
+               iyy="${(m/12.0) * (l*l + h*h)}" iyz="0.0"
+               izz="${(m/12.0) * (l*l + w*w)}"/>
+    </inertial>
+  </xacro:macro>
+
+  <!-- ===================== Base / Chassis ===================== -->
+  <!-- base_link origin is at ground level (Z = 0) -->
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 ${ground_clearance + chassis_height/2.0}" rpy="0 0 0"/>
+      <geometry>
+        <box size="${chassis_len} ${chassis_width} ${chassis_height}"/>
+      </geometry>
+      <material name="orange"/>
+    </visual>
+
+    <collision>
+      <origin xyz="0 0 ${ground_clearance + chassis_height/2.0}" rpy="0 0 0"/>
+      <geometry>
+        <box size="${chassis_len} ${chassis_width} ${chassis_height}"/>
+      </geometry>
+    </collision>
+
+    <xacro:box_inertia
+      m="${chassis_mass}"
+      l="${chassis_len}" w="${chassis_width}" h="${chassis_height}"
+      x="0" y="0" z="${ground_clearance + chassis_height/2.0}"/>
+  </link>
+
+  <!-- ===================== Caterpillar Tracks ===================== -->
+  <xacro:macro name="caterpillar_track" params="prefix reflect">
+    <link name="${prefix}_track">
+      <!-- Main flat track section -->
+      <visual name="${prefix}_track_box_visual">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <box size="${track_len} ${track_width} ${track_height}"/>
+        </geometry>
+        <material name="track_rubber"/>
+      </visual>
+      <!-- Front rounded sprocket -->
+      <visual name="${prefix}_track_front_visual">
+        <origin xyz="${track_len/2.0} 0 0" rpy="${pi/2} 0 0"/>
+        <geometry>
+          <cylinder radius="${track_radius}" length="${track_width}"/>
+        </geometry>
+        <material name="track_rubber"/>
+      </visual>
+      <!-- Rear rounded sprocket -->
+      <visual name="${prefix}_track_rear_visual">
+        <origin xyz="${-track_len/2.0} 0 0" rpy="${pi/2} 0 0"/>
+        <geometry>
+          <cylinder radius="${track_radius}" length="${track_width}"/>
+        </geometry>
+        <material name="track_rubber"/>
+      </visual>
+
+      <!-- Matching collisions (rounded ends help climb over small seams) -->
+      <collision name="${prefix}_track_box_collision">
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <box size="${track_len} ${track_width} ${track_height}"/>
+        </geometry>
+      </collision>
+      <collision name="${prefix}_track_front_collision">
+        <origin xyz="${track_len/2.0} 0 0" rpy="${pi/2} 0 0"/>
+        <geometry>
+          <cylinder radius="${track_radius}" length="${track_width}"/>
+        </geometry>
+      </collision>
+      <collision name="${prefix}_track_rear_collision">
+        <origin xyz="${-track_len/2.0} 0 0" rpy="${pi/2} 0 0"/>
+        <geometry>
+          <cylinder radius="${track_radius}" length="${track_width}"/>
+        </geometry>
+      </collision>
+
+      <xacro:box_inertia
+        m="${track_mass}"
+        l="${track_len + track_height}" w="${track_width}" h="${track_height}"
+        x="0" y="0" z="0"/>
+    </link>
+
+    <joint name="${prefix}_track_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="${prefix}_track"/>
+      <origin xyz="0 ${reflect * track_sep_y} ${track_radius}" rpy="0 0 0"/>
+    </joint>
+
+    <!-- Prevent URDF->SDF from lumping the track link into base_link -->
+    <gazebo reference="${prefix}_track_joint">
+      <preserveFixedJoint>true</preserveFixedJoint>
+    </gazebo>
+
+    <gazebo reference="${prefix}_track">
+      <mu1>1.0</mu1>
+      <mu2>0.6</mu2>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:caterpillar_track prefix="left"  reflect="1"/>
+  <xacro:caterpillar_track prefix="right" reflect="-1"/>
+
+  <!-- ===================== Actuated Front Snow Plow (Height + Angle) ===================== -->
+  <!-- Intermediate lift carriage (moves vertically on plow_lift_joint) -->
+  <link name="plow_mount_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.18 0.20 0.12"/>
+      </geometry>
+      <material name="track_rubber"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.18 0.20 0.12"/>
+      </geometry>
+    </collision>
+    <xacro:box_inertia m="3.0" l="0.18" w="0.20" h="0.12" x="0" y="0" z="0"/>
+  </link>
+
+  <!-- Height actuator: 0.0 = plowing height, 0.35 = raised 35 cm -->
+  <joint name="plow_lift_joint" type="prismatic">
+    <parent link="base_link"/>
+    <child link="plow_mount_link"/>
+    <origin xyz="${chassis_len/2.0 + 0.18} 0 ${shovel_height/2.0 + 0.02}" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="0.0" upper="0.35" effort="5000.0" velocity="0.5"/>
+    <dynamics damping="20.0" friction="5.0"/>
+  </joint>
+
+  <link name="shovel_link">
+    <visual>
+      <!-- snowplow.stl raw center is (4.0266, -18.5, 10.0) with concave face toward -X;
+           rotate 180 deg around Z and offset so blade center sits at (0,0,0) facing +X -->
+      <origin xyz="0.0604 -0.2775 -0.15" rpy="0 0 ${pi}"/>
+      <geometry>
+        <mesh filename="package://snow_pusher_description/meshes/snowplow.stl"
+              scale="${shovel_scale} ${shovel_scale} ${shovel_scale}"/>
+      </geometry>
+      <material name="steel"/>
+    </visual>
+
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="${shovel_len} ${shovel_width} ${shovel_height}"/>
+      </geometry>
+    </collision>
+
+    <xacro:box_inertia
+      m="${shovel_mass}"
+      l="${shovel_len}" w="${shovel_width}" h="${shovel_height}"
+      x="0" y="0" z="0"/>
+  </link>
+
+  <!-- Angle actuator: -0.52 to +0.52 rad (~ +/-30 deg yaw) -->
+  <joint name="plow_angle_joint" type="revolute">
+    <parent link="plow_mount_link"/>
+    <child link="shovel_link"/>
+    <origin xyz="0.14 0 0" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.52" upper="0.52" effort="2000.0" velocity="1.0"/>
+    <dynamics damping="10.0" friction="2.0"/>
+  </joint>
+
+  <gazebo reference="shovel_link">
+    <mu1>0.2</mu1>
+    <mu2>0.2</mu2>
+  </gazebo>
+
+  <!-- Sensor Fusion - GNSS/INS -->
+  <link name="imu_link"/>
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="0.0 0.0 0.25" rpy="0 0 0"/> 
+  </joint>
+
+  <gazebo reference="imu_link">
+    <sensor name="imu_sensor" type="imu">
+      <always_on>true</always_on>
+      <update_rate>100</update_rate>
+      <visualize>true</visualize>
+      <topic>imu</topic>
+      <gz_frame_id>imu_link</gz_frame_id>
+    </sensor>
+  </gazebo>
+
+  <link name="gnss_link">
+    <visual>
+      <geometry><cylinder radius="0.06" length="0.04"/></geometry>
+      <material name="steel"/>
+    </visual>
+  </link>
+
+  <joint name="gnss_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="gnss_link"/>
+    <origin xyz="0 0 ${ground_clearance + chassis_height + 0.02}" rpy="0 0 0"/>
+  </joint>
+
+  <gazebo reference="gnss_link">
+    <sensor name="gnss_sensor" type="navsat">
+        <always_on>true</always_on>
+        <update_rate>5</update_rate>
+        <topic>gnss/fix</topic>
+        <gz_frame_id>gnss_link</gz_frame_id>
+        <navsat>
+        <position_sensing>
+            <horizontal>
+            <noise type="gaussian">
+                <mean>0.0</mean>
+                <stddev>0.02</stddev> <!-- ~2 cm RTK; use ~1.5 for standard GPS -->
+            </noise>
+            </horizontal>
+            <vertical>
+            <noise type="gaussian">
+                <mean>0.0</mean>
+                <stddev>0.04</stddev>
+            </noise>
+            </vertical>
+        </position_sensing>
+        </navsat>
+    </sensor>
+  </gazebo>
+
+  <!-- ===================== Gazebo Tracked Vehicle Plugins ===================== -->
+  <gazebo>
+    <plugin filename="gz-sim-track-controller-system" name="gz::sim::systems::TrackController">
+      <link>left_track</link>
+      <min_velocity>-3.0</min_velocity>
+      <max_velocity>3.0</max_velocity>
+    </plugin>
+
+    <plugin filename="gz-sim-track-controller-system" name="gz::sim::systems::TrackController">
+      <link>right_track</link>
+      <min_velocity>-3.0</min_velocity>
+      <max_velocity>3.0</max_velocity>
+    </plugin>
+
+    <plugin filename="gz-sim-tracked-vehicle-system" name="gz::sim::systems::TrackedVehicle">
+      <left_track>
+        <link>left_track</link>
+      </left_track>
+      <right_track>
+        <link>right_track</link>
+      </right_track>
+      <tracks_separation>${track_sep_y * 2.0}</tracks_separation>
+      <tracks_height>${track_height}</tracks_height>
+      <steering_efficiency>0.5</steering_efficiency>
+    </plugin>
+
+    <plugin filename="gz-sim-odometry-publisher-system" name="gz::sim::systems::OdometryPublisher">
+      <odom_frame>odom</odom_frame>
+      <robot_base_frame>base_link</robot_base_frame>
+      <odom_publish_frequency>50</odom_publish_frequency>
+    </plugin>
+
+    <!-- Plow height position controller (/plow/height_cmd in meters: 0.0 to 0.35) -->
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>plow_lift_joint</joint_name>
+      <topic>/plow/height_cmd</topic>
+      <p_gain>2000.0</p_gain>
+      <i_gain>50.0</i_gain>
+      <d_gain>150.0</d_gain>
+      <cmd_min>-5000.0</cmd_min>
+      <cmd_max>5000.0</cmd_max>
+    </plugin>
+
+    <!-- Plow angle position controller (/plow/angle_cmd in radians: -0.52 to +0.52) -->
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>plow_angle_joint</joint_name>
+      <topic>/plow/angle_cmd</topic>
+      <p_gain>500.0</p_gain>
+      <i_gain>10.0</i_gain>
+      <d_gain>40.0</d_gain>
+      <cmd_min>-2000.0</cmd_min>
+      <cmd_max>2000.0</cmd_max>
+    </plugin>
+
+    <!-- Publish joint states so robot_state_publisher tracks plow height & angle -->
+    <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+      <joint_name>plow_lift_joint</joint_name>
+      <joint_name>plow_angle_joint</joint_name>
+      <topic>/joint_states</topic>
+    </plugin>
+  </gazebo>
+
+</robot>
